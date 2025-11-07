@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Login - Gospel of Peace Church</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: url('background.jpg') no-repeat center center/cover;
+      height: 100vh;
+      margin: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .login-container {
+      background: rgba(255, 255, 255, 0.9);
+      padding: 40px;
+      border-radius: 12px;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+      width: 350px;
+      text-align: center;
+      position: relative;
+    }
+    input {
+      width: 90%;
+      padding: 10px;
+      margin: 8px 0;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      background: #007BFF;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-top: 15px;
+      font-size: 16px;
+    }
+    button:hover { background: #0056b3; }
+
+    .popup {
+      position: absolute;
+      top: -30px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #f44336;
+      color: #fff;
+      padding: 8px 15px;
+      border-radius: 8px;
+      font-size: 14px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="login-container">
+    <h2>Login</h2>
+    <div class="popup" id="popupMsg"></div>
+    <form id="loginForm">
+      <input type="text" name="username" placeholder="Username" required>
+      <input type="email" name="email" placeholder="Email" required>
+      <input type="password" name="password" placeholder="Password" required>
+      <label style="font-size: 14px;">
+        <input type="checkbox" name="remember"> Remember Me
+      </label>
+      <button type="submit">Login</button>
+    </form>
+  </div>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    const popup = document.getElementById('popupMsg');
+
+    form.addEventListener('submit', function(e) {
+      e.preventDefault(); // Stop normal page reload
+      const formData = new FormData(form);
+
+      fetch('login.php', {
+        method: 'POST',
+        body: formData
+      })
+      .then(res => res.text())
+      .then(data => {
+        if (data.trim() === "success") {
+          window.location.href = "welcome.php";
+        } else {
+          showPopup("Incorrect username, email, or password.");
+        }
+      })
+      .catch(() => showPopup("Server error!"));
+    });
+
+    function showPopup(message) {
+      popup.innerText = message;
+      popup.style.display = 'block';
+      setTimeout(() => {
+        popup.style.display = 'none';
+      }, 3000);
+    }
+  </script>
+
+</body>
+</html>
+<?php
+session_start();
+include 'db.php'; // make sure this file connects to your database
+
+if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    $username = trim($_POST['username']);
+    $email = trim($_POST['email']);
+    $password = trim($_POST['password']);
+    $remember = isset($_POST['remember']);
+
+    $stmt = $conn->prepare("SELECT * FROM users WHERE username = ? AND email = ?");
+    $stmt->bind_param("ss", $username, $email);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $user = $result->fetch_assoc();
+
+    if ($user && password_verify($password, $user['password'])) {
+        $_SESSION['username'] = $user['username'];
+        $_SESSION['email'] = $user['email'];
+
+        if ($remember) {
+            setcookie("remember_user", $user['username'], time() + (7 * 24 * 60 * 60), "/");
+        }
+
+        echo "success";
+    } else {
+        echo "error";
+    }
+}
+?>
+<?php
+session_start();
+session_unset();
+session_destroy();
+
+// Redirect back to login page
+header("Location: login.html");
+exit();
+?>
+<?php
+session_start();
+require_once("db.php");
+
+if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'superadmin') {
+    header("Location: login.html");
+    exit();
+}
+
+// Handle role updates
+if (isset($_POST['update_role']) && isset($_POST['user_id']) && isset($_POST['new_role'])) {
+    $userId = intval($_POST['user_id']);
+    $newRole = $_POST['new_role'];
+
+    // prevent superadmin downgrade
+    $stmt = $conn->prepare("SELECT role FROM users WHERE id=?");
+    $stmt->bind_param("i", $userId);
+    $stmt->execute();
+    $stmt->bind_result($currentRole);
+    $stmt->fetch();
+    $stmt->close();
+
+    if ($currentRole === "superadmin") {
+        $msg = "⚠️ You cannot change the role of a superadmin.";
+    } else {
+        $stmt = $conn->prepare("UPDATE users SET role=? WHERE id=?");
+        $stmt->bind_param("si", $newRole, $userId);
+        if ($stmt->execute()) {
+            $msg = "✅ Role updated successfully.";
+        } else {
+            $msg = "❌ Error updating role: " . $conn->error;
+        }
+        $stmt->close();
+    }
+}
+
+// Handle delete
+if (isset($_POST['delete_user']) && isset($_POST['user_id'])) {
+    $userId = intval($_POST['user_id']);
+    $stmt = $conn->prepare("SELECT role FROM users WHERE id=?");
+    $stmt->bind_param("i", $userId);
+    $stmt->execute();
+    $stmt->bind_result($roleToDelete);
+    $stmt->fetch();
+    $stmt->close();
+
+    if ($roleToDelete === "superadmin") {
+        $msg = "⚠️ You cannot delete the superadmin.";
+    } else {
+        $stmt = $conn->prepare("DELETE FROM users WHERE id=?");
+        $stmt->bind_param("i", $userId);
+        if ($stmt->execute()) {
+            $msg = "✅ User deleted successfully.";
+        } else {
+            $msg = "❌ Error deleting user: " . $conn->error;
+        }
+        $stmt->close();
+    }
+}
+
+// Fetch all users
+$result = $conn->query("SELECT id, username, email, role FROM users ORDER BY id ASC");
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Manage Users</title>
+<style>
+    body{font-family:Arial,Helvetica,sans-serif;background:#f4f7fa;padding:20px}
+    table{width:100%;border-collapse:collapse;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,0.1)}
+    th,td{padding:12px;border-bottom:1px solid #ddd;text-align:left}
+    th{background:#007bff;color:#fff}
+    .msg{margin-bottom:15px;padding:10px;border-radius:6px}
+    .success{background:#d4edda;color:#155724}
+    .error{background:#f8d7da;color:#721c24}
+    form{display:inline}
+    button{padding:6px 10px;border:none;border-radius:4px;cursor:pointer}
+    .btn-update{background:#28a745;color:#fff}
+    .btn-delete{background:#dc3545;color:#fff}
+    .back{display:inline-block;margin-top:15px;text-decoration:none;color:#007bff}
+</style>
+</head>
+<body>
+
+<h2>👤 Manage Users</h2>
+
+<?php if (!empty($msg)): ?>
+    <div class="msg <?php echo (strpos($msg,'✅')!==false)?'success':'error'; ?>">
+        <?php echo htmlspecialchars($msg); ?>
+    </div>
+<?php endif; ?>
+
+<table>
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Username</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+    <?php while($row = $result->fetch_assoc()): ?>
+        <tr>
+            <td><?php echo $row['id']; ?></td>
+            <td><?php echo htmlspecialchars($row['username']); ?></td>
+            <td><?php echo htmlspecialchars($row['email']); ?></td>
+            <td><?php echo htmlspecialchars($row['role']); ?></td>
+            <td>
+                <?php if ($row['role'] !== "superadmin"): ?>
+                    <form method="post" style="margin-right:5px;">
+                        <input type="hidden" name="user_id" value="<?php echo $row['id']; ?>">
+                        <select name="new_role">
+                            <option value="user" <?php if($row['role']=="user") echo "selected"; ?>>User</option>
+                            <option value="admin" <?php if($row['role']=="admin") echo "selected"; ?>>Admin</option>
+                        </select>
+                        <button type="submit" name="update_role" class="btn-update">Update</button>
+                    </form>
+                    <form method="post" onsubmit="return confirm('Delete this user?');">
+                        <input type="hidden" name="user_id" value="<?php echo $row['id']; ?>">
+                        <button type="submit" name="delete_user" class="btn-delete">Delete</button>
+                    </form>
+                <?php else: ?>
+                    🔒 Superadmin
+                <?php endif; ?>
+            </td>
+        </tr>
+    <?php endwhile; ?>
+    </tbody>
+</table>
+
+<a class="back" href="library.php">⬅ Back to Library</a>
+
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+    }
+    .register-container {
+      background: #fff;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+      width: 350px;
+      text-align: center;
+    }
+    h2 {
+      margin-bottom: 20px;
+      color: #333;
+    }
+    input[type="text"], input[type="email"], input[type="password"] {
+      width: 100%;
+      padding: 12px;
+      margin: 8px 0;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      box-sizing: border-box;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      background: #007BFF;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #0056b3;
+    }
+    p {
+      margin-top: 15px;
+      font-size: 14px;
+    }
+    a {
+      color: #007BFF;
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="register-container">
+    <h2>Create Account</h2>
+    <form action="register.php" method="post">
+      <input type="text" name="username" placeholder="Username" required>
+      <input type="email" name="email" placeholder="Email" required>
+      <input type="password" name="password" placeholder="Password" required>
+      <button type="submit">Register</button>
+    </form>
+    <p>Already have an account? <a href="login.html">Login</a></p>
+  </div>
+</body>
+</html>
+<?php
+require_once("db.php");
+
+if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    $username = trim($_POST['username']);
+    $email = trim($_POST['email']);
+    $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
+
+    $sql = "INSERT INTO users (username, email, password) VALUES (?, ?, ?)";
+    $stmt = $conn->prepare($sql);
+    $stmt->bind_param("sss", $username, $email, $password);
+
+    if ($stmt->execute()) {
+        echo "✅ Registration successful! <a href='login.html'>Login here</a>";
+    } else {
+        echo "❌ Error: " . $stmt->error;
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Song Details</title>
+</head>
+<body>
+<script src="songs.js"></script>
+  <h1 id="songTitle"></h1>
+
+  <h2>Audio</h2>
+  <audio id="songAudio" controls>
+    Your browser does not support the audio element.
+  </audio>
+  <br>
+  <a id="audioDownload" href="#" download>Download Audio</a>
+
+  <h2>Sheet (PDF)</h2>
+  <iframe id="songPdf" width="100%" height="500px"></iframe>
+  <br>
+  <a id="pdfDownload" href="#" download>Download PDF</a>
+
+  <br><br>
+  <a href="library.html">← Back to Library</a>
+
+  <script>
+    // Get the "song" parameter from the URL
+    const params = new URLSearchParams(window.location.search);
+    const song = params.get("song");
+
+    // Define your songs here
+    const songs = window.songs;
+
+    if (song && songs[song]) {
+      const s = songs[song];
+      document.getElementById("songTitle").textContent = s.title;
+
+      document.getElementById("songAudio").src = s.audio;
+      document.getElementById("audioDownload").href = s.audio;
+
+      document.getElementById("songPdf").src = s.pdf;
+      document.getElementById("pdfDownload").href = s.pdf;
+    } else {
+      document.getElementById("songTitle").textContent = "Song not found";
+    }
+  </script>
+</body>
+</html>
+<script>
+  window.songs = {
+    amazinggrace: {
+      title: "Amazing Grace",
+      audio: "assets/amazinggrace.mp3",
+      pdf: "assets/amazinggrace.pdf",
+      lyricsBy: "John Newton",
+      musicBy: "Unknown",
+      uploadedBy: "Admin",
+      dateLoaded: "2025-09-19",
+      lastChanged: "2025-09-19"
+    },
+    howgreat: {
+      title: "How Great Thou Art",
+      audio: "assets/howgreat.mp3",
+      pdf: "assets/howgreat.pdf",
+      lyricsBy: "Stuart Hine",
+      musicBy: "Traditional",
+      uploadedBy: "Admin",
+      dateLoaded: "2025-09-19",
+      lastChanged: "2025-09-19"
+    },
+    oneday: {
+      title: "One Day I Will",
+      audio: "assets/oneday.mp3",
+      pdf: "assets/oneday.pdf",
+      lyricsBy: "Unknown",
+      musicBy: "Unknown",
+      uploadedBy: "Admin",
+      dateLoaded: "2025-09-20",
+      lastChanged: "2025-09-20"
+    }
+  };
+</script>
+<?php
+session_start();
+include("db.php");
+
+// Check if logged in
+if (!isset($_SESSION['username'])) {
+    header("Location: login.html");
+    exit();
+}
+
+// Only admin or superadmin can upload
+if ($_SESSION['role'] !== 'admin' && $_SESSION['role'] !== 'superadmin') {
+    echo "❌ You do not have permission to upload files.";
+    exit();
+}
+
+$message = "";
+
+// Handle upload
+if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_FILES["file"])) {
+    $filename     = basename($_FILES["file"]["name"]);
+    $category     = $_POST["category"];
+    $song_by      = !empty($_POST["song_by"]) ? $_POST["song_by"] : "N/A";
+    $lyrics_by    = !empty($_POST["lyrics_by"]) ? $_POST["lyrics_by"] : "N/A";
+    $uploaded_by  = $_SESSION["username"];
+    $targetDir    = "uploads/";
+
+    // Ensure upload dir exists
+    if (!is_dir($targetDir)) {
+        mkdir($targetDir, 0777, true);
+    }
+
+    // File info
+    $fileType   = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+    $uniqueName = uniqid("file_", true) . "." . $fileType; 
+    $targetFile = $targetDir . $uniqueName;
+
+    // Allowed file types
+    $allowedTypes = ['pdf','mp3','wav','ogg','mp4','avi','mkv','mov','webm'];
+
+    if (!in_array($fileType, $allowedTypes)) {
+        $message = "❌ Only PDF, audio (mp3, wav, ogg), and video (mp4, avi, mkv, mov, webm) files are allowed.";
+    } elseif ($_FILES["file"]["size"] > 50*1024*1024) { // 50MB limit
+        $message = "❌ File too large (max 50MB).";
+    } else {
+        if (move_uploaded_file($_FILES["file"]["tmp_name"], $targetFile)) {
+            $sql = "INSERT INTO library 
+                    (filename, filepath, category, song_by, lyrics_by, uploaded_by, uploaded_on) 
+                    VALUES (?, ?, ?, ?, ?, ?, NOW())";
+            $stmt = $conn->prepare($sql);
+            $stmt->bind_param("ssssss", $filename, $targetFile, $category, $song_by, $lyrics_by, $uploaded_by);
+            $stmt->execute();
+
+            $message = "✅ File uploaded successfully. <a href='library.php'>Go to Library</a>";
+        } else {
+            $message = "❌ Error uploading file.";
+        }
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Upload File</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: url('images/church-bg.jpg') no-repeat center center fixed;
+            background-size: cover;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            color: #fff;
+            text-shadow: 1px 1px 4px rgba(0,0,0,0.7);
+        }
+        .container {
+            background: rgba(0,0,0,0.7);
+            padding: 30px;
+            border-radius: 15px;
+            width: 90%;
+            max-width: 600px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+        }
+        h2 {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin: 10px 0 5px;
+        }
+        input, select {
+            width: 100%;
+            padding: 10px;
+            border-radius: 6px;
+            border: none;
+            margin-bottom: 15px;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #28a745;
+            color: white;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #218838;
+        }
+        .message {
+            margin-bottom: 15px;
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+        }
+        .success { background: rgba(40,167,69,0.8); }
+        .error { background: rgba(220,53,69,0.8); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>📂 Upload Song / PDF / Video</h2>
+        
+        <?php if ($message): ?>
+            <div class="message <?php echo strpos($message,'✅')!==false ? 'success':'error'; ?>">
+                <?php echo $message; ?>
+            </div>
+        <?php endif; ?>
+
+        <form method="POST" enctype="multipart/form-data">
+            <label>Select Category:</label>
+            <select name="category" required>
+                <option value="Preludes">Preludes</option>
+                <option value="Offertories">Offertories</option>
+                <option value="Youth">Youth</option>
+                <option value="Sunday School">Sunday School</option>
+                <option value="Wednesday Service">Wednesday Service</option>
+                <option value="Friday Service">Friday Service</option>
+                <option value="Sunday Service">Sunday Service</option>
+                <option value="Choruses">Choruses</option>
+                <option value="Special">Special</option>
+                <option value="Hymns">Hymns</option>
+                <option value="Audios">Audios</option>
+                <option value="Videos">Videos</option>
+                <option value="choir">choir</option>
+            </select>
+
+            <label>Song By:</label>
+            <input type="text" name="song_by" placeholder="Enter or leave blank for N/A">
+
+            <label>Lyrics By:</label>
+            <input type="text" name="lyrics_by" placeholder="Enter or leave blank for N/A">
+
+            <label>Choose File:</label>
+            <input type="file" name="file" required>
+
+            <button type="submit" onclick="return confirm('Upload this file?')">Upload</button>
+        </form>
+    </div>
+</body>
+</html>
+<?php
+session_start();
+if (!isset($_SESSION['username'])) {
+    header("Location: login.html");
+    exit();
+}
+
+// set upload folder
+$target_dir = "uploads/";
+if (!is_dir($target_dir)) {
+    mkdir($target_dir, 0777, true);
+}
+
+$target_file = $target_dir . basename($_FILES["fileToUpload"]["name"]);
+$fileType = strtolower(pathinfo($target_file, PATHINFO_EXTENSION));
+
+// allow only mp3 or pdf
+if ($fileType != "mp3" && $fileType != "pdf") {
+    echo "❌ Only MP3 and PDF files are allowed.";
+    exit();
+}
+
+if (move_uploaded_file($_FILES["fileToUpload"]["tmp_name"], $target_file)) {
+    echo "✅ The file " . htmlspecialchars(basename($_FILES["fileToUpload"]["name"])) . " has been uploaded.";
+    echo "<br><a href='library.php'>Go back to Library</a>";
+} else {
+    echo "❌ Sorry, there was an error uploading your file.";
+}
+?>
+<?php
+session_start();
+if (!isset($_SESSION['username'])) {
+    header("Location: login.php");
+    exit();
+}
+$username = $_SESSION['username'];
+?>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Welcome - Gospel of Peace Church</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: "Segoe UI", sans-serif;
+            background-image: url("images/welcome-bg.jpg"); /* change this to your image */
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            color: #fff;
+            text-align: center;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .welcome-container {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 50px;
+            border-radius: 15px;
+            max-width: 700px;
+            margin: auto;
+        }
+
+        h1 {
+            font-size: 42px;
+            margin-bottom: 10px;
+        }
+
+        h2 {
+            font-size: 28px;
+            margin-top: 5px;
+            color: #c2f0c2;
+        }
+
+        p {
+            font-size: 18px;
+            line-height: 1.6;
+        }
+
+        ul {
+            text-align: left;
+            display: inline-block;
+            margin-top: 20px;
+            font-size: 17px;
+        }
+
+        .button {
+            display: inline-block;
+            margin: 15px 10px;
+            padding: 12px 24px;
+            font-size: 16px;
+            color: #fff;
+            background-color: #4CAF50;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .button:hover {
+            background-color: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <div class="welcome-container">
+        <h1>Welcome, <?php echo htmlspecialchars($username); ?>!</h1>
+        <h2>Gospel of Peace Church-Kiambaa</h2>
+
+        <p>
+            This website is dedicated to the music and musicians of the Gospel of Peace Church.
+            We hope that every song and every piece of information presented here will support God's work in the earth today.
+        </p>
+
+        <p><em>"Hope is to watch and to labor untill our master comes and a crown shall be our labor reward."</em></p>
+
+        <ul>
+            <li>Users can view and download content from this site.</li>
+            <li>Music may not be performed or sold for monetary value.</li>
+        </ul>
+
+        <div>
+            <a href="library.php" class="button">Enter Library</a>
+            <a href="logout.php" class="button" style="background-color: #f44336;">Logout</a>
+        </div>
+    </div>
+</body>
+</html>
+<?php
+// create_superadmin.php — Run once then DELETE for security
+// Make sure this file is in the same folder as db.php
+
+require_once "db.php";  // include database connection
+
+$conn->set_charset("utf8mb4");
+
+// Your credentials
+$username = "steve";
+$email    = "stinjokur462@gmail.com";
+$password = "12345"; // temporary password (change later)
+$role     = "superadmin";
+
+// Hash the password for security
+$hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+
+// Check if user already exists
+$stmt = $conn->prepare("SELECT id FROM users WHERE username=? OR email=?");
+$stmt->bind_param("ss", $username, $email);
+$stmt->execute();
+$stmt->store_result();
+
+if ($stmt->num_rows > 0) {
+    // User exists → update role & password
+    $stmt->close();
+    $stmt = $conn->prepare("UPDATE users SET role=?, password=? WHERE email=?");
+    $stmt->bind_param("sss", $role, $hashedPassword, $email);
+    if ($stmt->execute()) {
+        echo "✅ User '$username' updated as Superadmin.";
+    } else {
+        echo "❌ Error updating user: " . $conn->error;
+    }
+} else {
+    // User doesn't exist → insert new one
+    $stmt->close();
+    $stmt = $conn->prepare("INSERT INTO users (username, email, password, role) VALUES (?, ?, ?, ?)");
+    $stmt->bind_param("ssss", $username, $email, $hashedPassword, $role);
+    if ($stmt->execute()) {
+        echo "✅ Superadmin created successfully with username '$username'.";
+    } else {
+        echo "❌ Error creating superadmin: " . $conn->error;
+    }
+}
+
+$stmt->close();
+$conn->close();
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Welcome - Gospel of Peace Church Kiambaa</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f4f9;
+      margin: 0;
+      padding: 0;
+      text-align: center;
+    }
+    header {
+      background: #4a90e2;
+      color: white;
+      padding: 40px 20px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 28px;
+    }
+    .content {
+      margin: 50px auto;
+      max-width: 600px;
+      padding: 20px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+    }
+    p {
+      font-size: 18px;
+      line-height: 1.6;
+      color: #333;
+    }
+    .btn {
+      display: inline-block;
+      margin-top: 20px;
+      padding: 14px 28px;
+      background: #4a90e2;
+      color: white;
+      text-decoration: none;
+      border-radius: 8px;
+      font-size: 18px;
+    }
+    .btn:hover {
+      background: #357ae8;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Welcome to Gospel of Peace Church - Kiambaa</h1>
+  </header>
+
+  <div class="content">
+    <p>
+      This site is a music library dedicated to sharing songs, lyrics, and worship resources 
+      for our congregation. Members can explore music by genre, search the song library, 
+      and download both audio and PDF sheet music.
+    </p>
+    <p>
+      We pray this platform strengthens worship in our church and beyond.
+    </p>
+
+    <!-- Button to go to the Song Library -->
+    <a href="library.html" class="btn">VIEW SONGS</a>
+  </div>
+
+</body>
+</html>
+<?php
+$servername = "localhost";
+$username = "root";    // default XAMPP user
+$password = "";        // default XAMPP has no password
+$dbname = "gospelofpeace_kiambaa";  //
+
+$conn = new mysqli($servername, $username, $password, $dbname);
+
+if ($conn->connect_error) {
+    die("Connection failed: " . $conn->connect_error);
+}
+?>
+<?php
+session_start();
+include("db.php");
+
+// Check if logged in
+if (!isset($_SESSION['username'])) {
+    header("Location: login.html");
+    exit();
+}
+
+$username = $_SESSION['username'];
+$role     = $_SESSION['role'];
+
+// Ensure file id is provided
+if (!isset($_GET['id'])) {
+    echo "❌ No file specified.";
+    exit();
+}
+
+$id = intval($_GET['id']);
+
+// Get file details
+$sql = "SELECT filename, filepath, uploaded_by FROM library WHERE id = ?";
+$stmt = $conn->prepare($sql);
+$stmt->bind_param("i", $id);
+$stmt->execute();
+$result = $stmt->get_result();
+
+if ($result->num_rows === 0) {
+    echo "❌ File not found.";
+    exit();
+}
+
+$row = $result->fetch_assoc();
+$filename    = $row['filename'];
+$filepath    = !empty($row['filepath']) ? $row['filepath'] : "uploads/" . $filename;
+$fileOwner   = $row['uploaded_by'];
+
+// Permission check
+if ($role === 'superadmin') {
+    // ✅ superadmin can delete anything
+} elseif ($role === 'admin') {
+    // ✅ admin can only delete their own uploads
+    if ($fileOwner !== $username) {
+        echo "❌ You can only delete files you uploaded.";
+        exit();
+    }
+} else {
+    // ❌ normal user = no delete rights
+    echo "❌ You do not have permission to delete files.";
+    exit();
+}
+
+// Delete from server
+if (file_exists($filepath)) {
+    unlink($filepath);
+}
+
+// Delete from database
+$sql = "DELETE FROM library WHERE id = ?";
+$stmt = $conn->prepare($sql);
+$stmt->bind_param("i", $id);
+$stmt->execute();
+
+echo "✅ File deleted successfully. <a href='library.php'>Go back to Library</a>";
+?>
+<?php
+// hash.php - temporary helper to generate a bcrypt hash
+$password = '@My1stWeb2025';
+echo password_hash($password, PASSWORD_DEFAULT);
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- Website developed and authored by Stephen Njuguna | Gospel of Peace
+  Non-Denominational Church – Kiambaa | © 2025 -->
+
+  <meta charset="UTF-8">
+  <title>Login - Gospel of Peace Church Kiambaa</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+      background: linear-gradient(to right, #6a11cb, #2575fc);
+      color: #fff;
+    }
+    .login-box {
+      background: white;
+      color: #333;
+      padding: 30px;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      text-align: center;
+      width: 300px;
+    }
+    h1 {
+      font-size: 20px;
+      margin-bottom: 20px;
+    }
+    button {
+      padding: 10px 20px;
+      background: #2575fc;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    button:hover {
+      background: #1a5ed3;
+    }
+  </style>
+</head>
+<body>
+  <div class="login-box">
+    <h1>Gospel of Peace Church - Kiambaa</h1>
+    <p>Please sign in to continue</p>
+    <button onclick="window.location.href='welcome.html'">Login with Google</button>
+  </div>
+</body>
+</html>
+<?php
+session_start();
+require_once("db.php");
+
+// Auto-login via remember_me cookie
+if (!isset($_SESSION['username']) && isset($_COOKIE['remember_me'])) {
+    $token = $_COOKIE['remember_me'];
+    $stmt = $conn->prepare("SELECT id, username, email, role FROM users WHERE remember_token = ? LIMIT 1");
+    $stmt->bind_param("s", $token);
+    $stmt->execute();
+    $res = $stmt->get_result();
+    $user = $res->fetch_assoc();
+    $stmt->close();
+    if ($user) {
+        $_SESSION['id'] = $user['id'];
+        $_SESSION['username'] = $user['username'];
+        $_SESSION['email'] = $user['email'];
+        $_SESSION['role'] = $user['role'];
+    }
+}
+
+if (!isset($_SESSION['username']) && !isset($_SESSION['email'])) {
+    header("Location: login.html");
+    exit();
+}
+
+// Helper for safe URLs
+function url_encode_path($path){
+    $parts = explode("/", $path);
+    foreach ($parts as &$p) $p = rawurlencode($p);
+    return implode("/", $parts);
+}
+
+// Detect table columns for ordering
+$orderColumn = 'id';
+$colsRes = $conn->query("SHOW COLUMNS FROM library");
+$cols = [];
+if ($colsRes) while ($c = $colsRes->fetch_assoc()) $cols[] = $c['Field'];
+if (in_array('uploaded_on', $cols)) $orderColumn = 'uploaded_on';
+elseif (in_array('uploaded_at', $cols)) $orderColumn = 'uploaded_at';
+
+// Filter / Search
+$allCategories = ['Preludes','Offertories','Youth','Choruses','Special','Sunday School','Wednesday Service','Friday Service','Sunday Service','Hymns','Audios','Videos','choir'];
+$selectedCategories = [];
+if (isset($_GET['category']) && is_array($_GET['category'])) {
+    foreach ($_GET['category'] as $c) if (in_array($c, $allCategories, true)) $selectedCategories[] = $c;
+}
+$search = trim($_GET['search'] ?? '');
+
+$conditions = [];
+if (!empty($selectedCategories)) {
+    $esc = array_map(fn($v) => "'" . $conn->real_escape_string($v) . "'", $selectedCategories);
+    $conditions[] = "category IN (" . implode(",", $esc) . ")";
+}
+if ($search !== '') {
+    $s = $conn->real_escape_string($search);
+    $conditions[] = "(filename LIKE '%$s%' OR song_by LIKE '%$s%' OR lyrics_by LIKE '%$s%' OR uploaded_by LIKE '%$s%')";
+}
+$where = !empty($conditions) ? "WHERE " . implode(" AND ", $conditions) : "";
+
+$sql = "SELECT * FROM library $where ORDER BY $orderColumn DESC";
+$result = $conn->query($sql);
+if ($result === false) { echo "<p>SQL error: " . htmlspecialchars($conn->error) . "</p>"; exit(); }
+
+// --- Group files by title (without extension)
+$groups = [];
+while ($row = $result->fetch_assoc()) {
+    $filename = $row['filename'];
+    $basename = preg_replace('/\.[^.]+$/', '', $filename); // remove extension
+    $groups[$basename][] = $row;
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Library - Gospel of Peace</title>
+<style>
+body {font-family:Arial,Helvetica,sans-serif;background:#f3f5f9;margin:0;padding:20px;}
+h1,h2{margin:0;}
+.top{display:flex;justify-content:space-between;align-items:center;max-width:1200px;margin:0 auto 20px;}
+.controls a,.controls button{margin-left:8px;padding:8px 12px;border-radius:6px;text-decoration:none;border:none;cursor:pointer}
+.btn-upload{background:#28a745;color:#fff}
+.btn-download{background:#007bff;color:#fff}
+.btn-delete{background:#dc3545;color:#fff}
+.btn-preview{background:#17a2b8;color:#fff}
+.filters{background:#fff;padding:12px;border-radius:8px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,0.05)}
+.group-card{background:#fff;margin-bottom:12px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.05);overflow:hidden}
+.group-header{padding:12px 16px;background:#007bff;color:white;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-weight:bold}
+.group-content{display:none;padding:10px 16px;}
+.file-entry{padding:8px 0;border-bottom:1px solid #eee;}
+.file-entry:last-child{border-bottom:none;}
+audio,video,iframe{width:100%;max-width:500px;height:auto;display:block;margin-top:6px;}
+.preview-box{margin-top:8px;}
+</style>
+<script>
+function toggleGroup(id){
+    const el=document.getElementById('group-'+id);
+    if(!el)return;
+    el.style.display=(el.style.display==='block')?'none':'block';
+}
+function confirmDelete(filename){return confirm("Delete file: "+filename+" ?");}
+function confirmUpload(){return confirm("Proceed to upload new file? (admins only)");}
+</script>
+</head>
+<body>
+
+<div class="top">
+  <div>
+    <h1>Gospel of Peace Church - Library</h1>
+    <h2>Music / PDF / Video Collection</h2>
+    <div>Welcome, <strong><?php echo htmlspecialchars($_SESSION['username'] ?? $_SESSION['email']); ?></strong></div>
+  </div>
+  <div class="controls">
+    <?php if ($_SESSION['role']==='admin' || $_SESSION['role']==='superadmin'): ?>
+      <button class="btn-upload" onclick="if(confirmUpload()){window.location.href='upload.php';}">➕ Upload</button>
+    <?php endif; ?>
+    <?php if ($_SESSION['role']==='superadmin'): ?>
+      <a class="btn-upload" href="manage_users.php">⚙ Manage Users</a>
+    <?php endif; ?>
+    <a href="logout.php">Logout</a>
+    <a href="welcome.php">Back</a>
+  </div>
+</div>
+
+<div class="filters">
+  <form method="get" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+    <div>
+      <strong>Categories:</strong>
+      <?php foreach($allCategories as $c): ?>
+        <label style="margin-right:10px;">
+          <input type="checkbox" name="category[]" value="<?php echo htmlspecialchars($c); ?>"
+            <?php if(in_array($c,$selectedCategories,true)) echo "checked"; ?>>
+          <?php echo htmlspecialchars($c); ?>
+        </label>
+      <?php endforeach; ?>
+    </div>
+    <div style="margin-left:auto;">
+      <input type="text" name="search" placeholder="Search title, song_by, lyrics_by..." value="<?php echo htmlspecialchars($search); ?>">
+      <button type="submit">Apply</button>
+    </div>
+  </form>
+</div>
+
+<?php if (empty($groups)): ?>
+  <p style="text-align:center;">No files found.</p>
+<?php else: $gid=0; foreach($groups as $title=>$files): $gid++; ?>
+  <div class="group-card">
+    <div class="group-header" onclick="toggleGroup('<?php echo $gid; ?>')">
+      <?php echo htmlspecialchars($title); ?>
+      <span>📂 <?php echo count($files); ?> item(s)</span>
+    </div>
+    <div class="group-content" id="group-<?php echo $gid; ?>">
+      <?php foreach($files as $row):
+          $filename=$row['filename'];
+          $filepath=$row['filepath']?:("uploads/".$filename);
+          $downloadUrl=url_encode_path($filepath);
+          $ext=strtolower(pathinfo($filename,PATHINFO_EXTENSION));
+          $uploadedBy=$row['uploaded_by'];
+      ?>
+      <div class="file-entry">
+        <div><strong>File:</strong> <?php echo htmlspecialchars($filename); ?> (<?php echo htmlspecialchars($row['category']); ?>)</div>
+        <div><strong>Song By:</strong> <?php echo htmlspecialchars($row['song_by']); ?> |
+             <strong>Lyrics By:</strong> <?php echo htmlspecialchars($row['lyrics_by']); ?> |
+             <strong>Uploaded By:</strong> <?php echo htmlspecialchars($uploadedBy); ?> |
+             <strong>Date:</strong> <?php echo htmlspecialchars($row['uploaded_on'] ?? $row['uploaded_at']); ?></div>
+        <div class="preview-box">
+        <?php if($ext==='pdf'): ?>
+          📄 <iframe src="<?php echo htmlspecialchars($downloadUrl); ?>" frameborder="0"></iframe>
+        <?php elseif(in_array($ext,['mp3','wav','ogg'])): ?>
+          🎵 <audio controls src="<?php echo htmlspecialchars($downloadUrl); ?>"></audio>
+        <?php elseif(in_array($ext,['mp4','avi','mkv','mov','webm'])): ?>
+          🎬 <video controls src="<?php echo htmlspecialchars($downloadUrl); ?>"></video>
+        <?php else: ?>
+          <em>Preview not available</em>
+        <?php endif; ?>
+        </div>
+        <a class="btn-download" href="<?php echo htmlspecialchars($downloadUrl); ?>" download>⬇ Download</a>
+        <?php if ($_SESSION['role']==='superadmin' || ($_SESSION['role']==='admin' && $uploadedBy===($_SESSION['username']??''))): ?>
+          <a class="btn-delete" href="delete.php?id=<?php echo urlencode($row['id']); ?>" onclick="return confirmDelete('<?php echo addslashes($filename); ?>')">🗑 Delete</a>
+        <?php endif; ?>
+      </div>
+      <?php endforeach; ?>
+    </div>
+  </div>
+<?php endforeach; endif; ?>
+
+</body>
+</html>
